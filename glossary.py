@@ -1,0 +1,1 @@
+skills/translate-docx/scripts/glossary.py

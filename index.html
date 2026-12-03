@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>译稿 · Word 翻译工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ed;color:#243936;font:15px/1.6 "DM Sans","PingFang SC",sans-serif}header{background:#173a35;color:#fff;padding:17px max(6vw,24px);display:flex;align-items:center;gap:14px}header b{font:600 26px/1.2 Georgia,serif}header span{border-left:1px solid #728b80;padding-left:14px;font-size:13px}main{max-width:1030px;margin:55px auto;padding:0 24px}h1{font:600 clamp(30px,4vw,46px)/1.2 "Songti SC",serif;margin:0 0 30px}form{display:grid;grid-template-columns:1.35fr 1fr;gap:20px}section{background:#fffefa;border:1px solid #d7dcd3;border-radius:12px;padding:26px}h2{font-size:18px;margin:0 0 18px}label{display:block;font-weight:600;margin:14px 0 6px}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:9px 11px;border-radius:6px;border:1px solid #bfcac1;background:white;color:inherit}textarea{resize:vertical}small,p{color:#52675e}.drop{position:relative;background:#eff4ed;border:1px dashed #92ab98;border-radius:9px;text-align:center;padding:28px 12px;cursor:pointer}.drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.drop:focus-within{outline:2px solid #285e50}.drop strong,.drop small{display:block}.drop em{font:24px/1.6 Georgia;color:#36705d}.action{margin-top:20px;padding:12px 22px;background:#195445;color:white;border:0;border-radius:7px;font-weight:600;cursor:pointer}.action:disabled{opacity:.6}#result{margin-top:20px}a{color:#175f48;font-weight:600}#views{display:grid;grid-template-columns:1fr 1fr;gap:12px}iframe{width:100%;height:550px;border:1px solid #ccc}#status{white-space:pre-wrap}footer{font-size:12px;color:#627368;margin-top:18px}@media(max-width:720px){main{margin:28px auto}form,#views{grid-template-columns:1fr}section{padding:18px}}
+</style><header><b>译稿</b><span>本地文档工作台</span></header><main><h1>Word 文档翻译</h1>
+<form id="form"><section><h2>翻译文档</h2><label class="drop"><em>W</em><strong id="filename">选择或拖入 Word 文档</strong><small>.docx · 最大 15 MB</small><input id="file" type="file" accept=".docx" required aria-label="选择 Word 文件"></label>
+<label for="target">目标语言</label><input id="target" value="简体中文" required>
+<label for="glossary">术语表 <small>（选填）</small></label><textarea id="glossary" rows="3" placeholder="每行填写一组，例如：credit limit → 信用额度"></textarea>
+<button class="action" id="run">开始翻译</button></section><section><h2>模型设置</h2>
+<label for="endpoint">API 基础地址</label><input type="url" id="endpoint" value="http://127.0.0.1:11434/v1" required><small>支持 OpenAI Chat Completions 兼容接口。</small>
+<label for="model">模型名称</label><input id="model" placeholder="输入服务中已启用的模型 ID" required>
+<label for="key">API 密钥 <small>（按服务要求填写）</small></label><input id="key" type="password" autocomplete="off"><p>文档文字和术语表将发送至所选服务。密钥仅在本次页面中使用。</p></section></form>
+<p id="status" role="status"></p><section id="result" hidden><h2>翻译结果</h2><a id="download">下载 Word 译稿</a><p id="notes"></p><div id="views"></div></section><footer>译稿保留为可编辑的 Word 文档</footer></main>
+<script>
+const el=id=>document.getElementById(id);
+for(const id of ['endpoint','model','target']){const v=localStorage.getItem('fanyi.'+id);if(v)el(id).value=v}
+el('file').onchange=()=>el('filename').textContent=el('file').files[0]?.name||'选择或拖入 Word 文档';
+let urls=[];
+function blobURL(data,type){const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type}));urls.push(url);return url}
+el('form').onsubmit=async event=>{
+ event.preventDefault();const f=el('file').files[0];if(!f||f.size>15*1024*1024||!f.name.toLowerCase().endsWith('.docx')){el('status').textContent='请选择 15 MB 以内的 DOCX 文件。';return}
+ el('run').disabled=true;el('result').hidden=true;el('views').replaceChildren();urls.forEach(url=>URL.revokeObjectURL(url));urls=[];
+ el('status').textContent='正在翻译、校对并准备版面对照，请保持页面打开。';
+ try{const cfg={};for(const id of ['endpoint','model','target','key','glossary'])cfg[id]=el(id).value.trim();
+ for(const id of ['endpoint','model','target'])localStorage.setItem('fanyi.'+id,cfg[id]);
+ cfg.file=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)});
+ const response=await fetch('/translate',{signal:AbortSignal.timeout(__TIMEOUT_MS__),method:'POST',headers:{'Content-Type':'application/json','X-Session':'__SESSION_TOKEN__'},body:JSON.stringify(cfg)});
+ const data=await response.json();if(!response.ok)throw Error(data.error);
+ el('download').href=blobURL(data.file,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');el('download').download=f.name.slice(0,-5)+'-译稿.docx';
+ el('status').textContent='已翻译并校对 '+data.count+' 个段落。';el('result').hidden=false;
+ el('notes').textContent=(data.previews?'请逐页对照原稿和译稿，检查分页、表格和换行。':'未生成版面预览，排版尚未核查，请在 Word 中检查。')+(data.media?' 文档包含媒体，图片内文字保留原样。':'');
+ if(data.previews)data.previews.forEach((pdf,i)=>{const wrap=document.createElement('div'),label=document.createElement('b'),frame=document.createElement('iframe');label.textContent=i?'译稿':'原稿';frame.title=label.textContent;frame.src=blobURL(pdf,'application/pdf');wrap.append(label,frame);el('views').append(wrap)});
+ }catch(error){el('status').textContent=error.name==='TimeoutError'?'翻译请求已达到时间上限。':(error.message||'翻译失败，请重试。')}finally{el('run').disabled=false}
+};
+</script></html>
